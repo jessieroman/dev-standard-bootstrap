@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.14.4
+_commit: v0.14.5
 _src_path: /home/romanja/git/dev-standards
 bead_prefix: dev-standard-bootstrap
 use_ansible: false
