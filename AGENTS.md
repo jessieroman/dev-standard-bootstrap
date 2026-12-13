@@ -22,13 +22,26 @@ This project uses **bd (beads)** for issue tracking. It is mandatory.
 
 ```mermaid
 flowchart LR
-  P[bd prime] --> E[epic-planning] --> G{human approves plan and P0 decisions}
-  G --> F["agent-fanout + parallel-dispatch"] --> W[work-closure] --> R[release]
-  C[checkpoint] -.-> E & F & W
+  P[bd prime] --> S{one small bead?}
+  S -->|yes| W[one writer and fresh reviewer]
+  S -->|no| A[adversarial premortem] --> E[epic planning]
+  E --> G{human approves plan and P0 decisions}
+  G --> W
+  W --> V[automated checks] --> C[commit candidate and wait for CI]
+  C --> Q{artifact available before merge?}
+  Q -->|yes| H[human gate: test candidate] --> M[merge]
+  Q -->|no| U[merge unreleased] --> PUB[publish candidate] --> H2[human gate: test artifact]
+  M --> R[release and deploy smoke]
+  H2 --> R
+  K[checkpoint] -.-> A & E & W & H & H2
 ```
 
-Skills install per machine from dotfiles; a project carrying `.agents/skills/` has drifted, so move them out.
-One agent is the default; skip stages only for one small bead, and never skip the human gate.
+Skills install per machine from dotfiles. Move any project `.agents/skills/` directory out.
+Fan out only for four or more ready beads with disjoint targets. Use one writer by default.
+Skip planning stages only for one small bead. Never skip the human review gate.
+Run automated checks, commit and push the candidate, and wait for CI before the gate.
+The gate blocks merge or release.
+If only `main` can publish the test artifact, merge unreleased work. Hold release and bead closure until the human test passes.
 The chain lives in committed text and names capability tiers, never vendors or models.
 
 ## Research before code

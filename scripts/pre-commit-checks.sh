@@ -184,8 +184,15 @@ fi
 
 if command -v ansible-lint >/dev/null 2>&1 && [ -f ansible.cfg ]; then
   select_files '*.yml' '*.yaml'
+  ansible_files=()
   if [ "${#selected[@]}" -gt 0 ]; then
-    ansible-lint "${selected[@]}" || fail=1
+    for f in "${selected[@]}"; do
+      # Copier owns this file and writes no `---`, so yaml[document-start] always fires.
+      [ "$(basename "$f")" = .copier-answers.yml ] || ansible_files+=("$f")
+    done
+  fi
+  if [ "${#ansible_files[@]}" -gt 0 ]; then
+    ansible-lint "${ansible_files[@]}" || fail=1
   fi
 fi
 

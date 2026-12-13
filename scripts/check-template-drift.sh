@@ -36,6 +36,11 @@ if ! command -v git >/dev/null 2>&1; then
   exit 0
 fi
 
+# A git hook exports GIT_INDEX_FILE and GIT_DIR. Copier inherits them and
+# clones a remote _src_path into the wrong index, so drop the repo-local set.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 ref=$(grep '^_commit:' "$ANSWERS_FILE" | cut -d' ' -f2)
 src=$(grep '^_src_path:' "$ANSWERS_FILE" | cut -d' ' -f2)
 
