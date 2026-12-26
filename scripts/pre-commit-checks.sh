@@ -5,7 +5,7 @@
 # binary isn't installed — not every repo using this template needs every
 # language).
 #
-# Usage: pre-commit-checks.sh [staged|all]
+# Usage: pre-commit-checks.sh [staged|all|changed <base>]
 #
 #   staged  (default) Check only the files staged for the current commit,
 #           and scan the staged diff for secrets. This is the pre-commit
@@ -15,19 +15,57 @@
 #           `git commit --no-verify`, so CI must not inherit the hook's
 #           staged-only scope: in CI nothing is ever staged, which would
 #           silently reduce every check to a no-op.
+#   changed Check the files that differ from the merge base with <base>.
+#           This is the pull request path. Secrets and docs are still
+#           checked across the tree, and a change to a check's own config
+#           or script checks every file. A base that git cannot resolve is
+#           an error, never an empty pass.
 set -euo pipefail
 
 MODE="${1:-staged}"
 case "$MODE" in
   staged | all) ;;
+  changed)
+    if ! base="$(git merge-base "${2:-}" HEAD 2>/dev/null)"; then
+      echo "pre-commit: no merge base between '${2:-}' and HEAD — fetch the base with full history" >&2
+      exit 2
+    fi
+    # Without --diff-filter and with --no-renames, so deleting or renaming a
+    # config also counts.
+    while IFS= read -r -d '' f; do
+      case "$f" in
+        scripts/* | .github/workflows/* | .gitea/workflows/* | lefthook*.yml | \
+          .yamllint* | .ansible-lint* | .config/ansible-lint* | ansible.cfg | .tflint.hcl | \
+          .checkov* | .trivy* | trivy.y*ml | .kube-linter.y*ml | .kubeconform-skip | \
+          .hadolint.y*ml | .shellcheckrc | .gitleaks* | .vale* | .doc-sprawl-skip | \
+          pyproject.toml | */pyproject.toml | ruff.toml | */ruff.toml | .ruff.toml | \
+          */.ruff.toml | biome.json* | */biome.json*)
+          echo "pre-commit: $f changed — checking every file"
+          MODE=all
+          break
+          ;;
+      esac
+    done < <(git diff -z --name-only --no-renames "$base" HEAD)
+    ;;
   *)
-    echo "pre-commit: unknown mode '$MODE' — expected 'staged' or 'all'" >&2
-    echo "usage: $0 [staged|all]" >&2
+    echo "pre-commit: unknown mode '$MODE' — expected 'staged', 'all' or 'changed'" >&2
+    echo "usage: $0 [staged|all|changed <base>]" >&2
     exit 2
     ;;
 esac
 
 fail=0
+
+# bg <command>… — run one linter in the background. Its output is held and
+# printed whole at the end, so parallel linters never interleave, and its
+# exit code is collected there.
+bg_dir="$(mktemp -d)"
+trap 'rm -rf "$bg_dir"' EXIT
+bg_pids=()
+bg() {
+  "$@" >"$bg_dir/${#bg_pids[@]}" 2>&1 &
+  bg_pids+=("$!")
+}
 
 # Single source of truth for which files every check below looks at.
 #
@@ -45,6 +83,7 @@ done < <(
   case "$MODE" in
     staged) git diff --cached -z --name-only --diff-filter=ACMR ;;
     all) git ls-files -z ;;
+    changed) git diff -z --name-only --diff-filter=ACMR "$base" HEAD ;;
   esac
 )
 
@@ -127,7 +166,7 @@ fi
 # anything in CI where the index is empty.
 case "$MODE" in
   staged) gitleaks git --staged --no-banner -v || fail=1 ;;
-  all) gitleaks dir . --no-banner -v || fail=1 ;;
+  all | changed) gitleaks dir . --no-banner -v || fail=1 ;;
 esac
 
 if ! command -v bd >/dev/null 2>&1; then
@@ -141,21 +180,21 @@ fi
 if [ -f "$(dirname "$0")/check-pinned-urls.sh" ]; then
   select_files 'scripts/ci-install-tools.sh' 'scripts/ci-requirements/*'
   if [ "${#selected[@]}" -gt 0 ]; then
-    bash "$(dirname "$0")/check-pinned-urls.sh" || fail=1
+    bg bash "$(dirname "$0")/check-pinned-urls.sh"
   fi
 fi
 
 if command -v shellcheck >/dev/null 2>&1; then
   select_files '*.sh' '*.bash'
   if [ "${#selected[@]}" -gt 0 ]; then
-    shellcheck --severity=warning "${selected[@]}" || fail=1
+    bg shellcheck --severity=warning "${selected[@]}"
   fi
 fi
 
 if command -v ruff >/dev/null 2>&1; then
   select_files '*.py'
   if [ "${#selected[@]}" -gt 0 ]; then
-    ruff check "${selected[@]}" || fail=1
+    bg ruff check "${selected[@]}"
   fi
 fi
 
@@ -165,7 +204,7 @@ fi
 if command -v biome >/dev/null 2>&1; then
   select_files '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs'
   if [ "${#selected[@]}" -gt 0 ]; then
-    biome lint --no-errors-on-unmatched "${selected[@]}" || fail=1
+    bg biome lint --no-errors-on-unmatched "${selected[@]}"
   fi
 fi
 
@@ -178,7 +217,7 @@ if command -v yamllint >/dev/null 2>&1; then
     done
   fi
   if [ "${#yaml_files[@]}" -gt 0 ]; then
-    yamllint "${yaml_files[@]}" || fail=1
+    bg yamllint "${yaml_files[@]}"
   fi
 fi
 
@@ -192,28 +231,28 @@ if command -v ansible-lint >/dev/null 2>&1 && [ -f ansible.cfg ]; then
     done
   fi
   if [ "${#ansible_files[@]}" -gt 0 ]; then
-    ansible-lint "${ansible_files[@]}" || fail=1
+    bg ansible-lint "${ansible_files[@]}"
   fi
 fi
 
 if command -v tflint >/dev/null 2>&1; then
   select_files '*.tf'
   if [ "${#selected[@]}" -gt 0 ]; then
-    tflint --recursive || fail=1
+    bg tflint --recursive
   fi
 fi
 
 if command -v checkov >/dev/null 2>&1; then
   select_files '*.tf' '*.yaml' '*.yml'
   if [ "${#selected[@]}" -gt 0 ]; then
-    checkov --quiet --compact --file "${selected[@]}" || fail=1
+    bg checkov --quiet --compact --file "${selected[@]}"
   fi
 fi
 
 if command -v trivy >/dev/null 2>&1; then
   select_files '*.tf' '*.yaml' '*.yml'
   if [ "${#selected[@]}" -gt 0 ]; then
-    trivy fs --scanners misconfig --quiet . || fail=1
+    bg trivy fs --scanners misconfig --quiet .
   fi
 fi
 
@@ -257,11 +296,11 @@ if command -v kubeconform >/dev/null 2>&1 && [ "${#k8s_files[@]}" -gt 0 ]; then
     kc_skip=$(grep -vE '^[[:space:]]*(#|$)' "$kc_skip_file" | paste -sd, -)
     [ -z "$kc_skip" ] || kc_args+=(-skip "$kc_skip")
   fi
-  kubeconform "${kc_args[@]}" "${k8s_files[@]}" || fail=1
+  bg kubeconform "${kc_args[@]}" "${k8s_files[@]}"
 fi
 
 if command -v kube-linter >/dev/null 2>&1 && [ "${#k8s_files[@]}" -gt 0 ]; then
-  kube-linter lint "${k8s_files[@]}" || fail=1
+  bg kube-linter lint "${k8s_files[@]}"
 fi
 
 if command -v hadolint >/dev/null 2>&1; then
@@ -276,19 +315,19 @@ if command -v hadolint >/dev/null 2>&1; then
     done
   fi
   if [ "${#docker_files[@]}" -gt 0 ]; then
-    hadolint "${docker_files[@]}" || fail=1
+    bg hadolint "${docker_files[@]}"
   fi
 fi
 
 if command -v helm >/dev/null 2>&1 && [ "${#chart_dirs[@]}" -gt 0 ]; then
   for d in "${chart_dirs[@]}"; do
-    helm lint "$d" || fail=1
+    bg helm lint "$d"
   done
 fi
 
 if command -v kube-linter >/dev/null 2>&1 && [ "${#chart_dirs[@]}" -gt 0 ]; then
   for d in "${chart_dirs[@]}"; do
-    kube-linter lint "$d" || fail=1
+    bg kube-linter lint "$d"
   done
 fi
 
@@ -298,6 +337,14 @@ fi
 # paths, URLs and shell fragments are ignored. `<path>.jinja2` counts as
 # present because copier payload files carry that suffix.
 if command -v python3 >/dev/null 2>&1; then
+  # A pull request can break a doc it does not touch by moving a file.
+  if [ "$MODE" = changed ]; then
+    all_files=()
+    while IFS= read -r -d '' f; do
+      case "$f" in -*) f="./$f" ;; esac
+      all_files+=("$f")
+    done < <(git ls-files -z)
+  fi
   select_files '*.md' '*.md.jinja2'
   md_files=()
   if [ "${#selected[@]}" -gt 0 ]; then
@@ -389,6 +436,11 @@ PY
     fi
   fi
 fi
+
+for i in ${bg_pids[@]+"${!bg_pids[@]}"}; do
+  wait "${bg_pids[$i]}" || fail=1
+  cat "$bg_dir/$i"
+done
 
 if [ "$fail" -ne 0 ]; then
   echo "pre-commit: lint/scan checks found issues — fix or 'git commit --no-verify' to bypass" >&2

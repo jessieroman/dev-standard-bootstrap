@@ -12,15 +12,21 @@ extends:
 
 pre-commit:
   jobs:
-    - name: standards-checks
-      run: bash scripts/pre-commit-checks.sh
+    # These two only read the tree, so they run together. beads-export
+    # writes the index, so it stays outside the group and runs after it.
+    - name: read-only-checks
+      group:
+        parallel: true
+        jobs:
+          - name: standards-checks
+            run: bash scripts/pre-commit-checks.sh
 
-    # Reports the day a consumer's payload file (lefthook.yml, cliff.toml,
-    # pyproject.toml, ...) stops matching what this template would
-    # generate. Skips instead of failing when copier or the answers file
-    # is absent — see scripts/check-template-drift.sh.
-    - name: template-drift
-      run: bash scripts/check-template-drift.sh
+          # Reports the day a consumer's payload file (lefthook.yml,
+          # cliff.toml, pyproject.toml, ...) stops matching what this
+          # template would generate. Skips instead of failing when copier or
+          # the answers file is absent — see scripts/check-template-drift.sh.
+          - name: template-drift
+            run: bash scripts/check-template-drift.sh
 
     # The Dolt db is bd-only and gitignored; this keeps the tool-free copy
     # in .beads/issues.jsonl current, inside the commit being made.

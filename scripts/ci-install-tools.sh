@@ -13,6 +13,9 @@
 #   GitLab    PATH="$(bash scripts/ci-install-tools.sh):$PATH"
 #   locally   BIN=~/.local/bin bash scripts/ci-install-tools.sh
 #
+# With the argument `gitleaks` it installs only gitleaks, which is all that
+# scripts/ci-check-commit-messages.sh needs.
+#
 # Everything except that final path goes to stderr, so the caller can
 # capture stdout without parsing progress output.
 #
@@ -60,17 +63,17 @@ GITLEAKS_SHA256="${GITLEAKS_SHA256:-551f6fc83ea457d62a0d98237cbad105af8d55700305
 # freed owner/name pair can be re-registered by anyone, which is exactly
 # how a redirect turns into an attacker's payload.
 # renovate: datasource=github-release-attachments depName=gastownhall/beads
-BEADS_VERSION="${BEADS_VERSION:-v1.3.1}"
-BEADS_SHA256="${BEADS_SHA256:-3219443a9734b89b93fb16ee8d65844759fa1b3cd3cf139c606b7353cfb0715c}"
+BEADS_VERSION="${BEADS_VERSION:-v1.4.2}"
+BEADS_SHA256="${BEADS_SHA256:-14b7d8edd3c45a1799f45bdfdfcf1a57dd85a83ec05432d9bcc8f4eb434d676b}"
 # renovate: datasource=github-release-attachments depName=evilmartians/lefthook
-LEFTHOOK_VERSION="${LEFTHOOK_VERSION:-v2.1.15}"
-LEFTHOOK_SHA256="${LEFTHOOK_SHA256:-df981b477c236546435047fb8c8ee1f6f902e17faebb1b07b6bf2165832e8fe3}"
+LEFTHOOK_VERSION="${LEFTHOOK_VERSION:-v2.3.3}"
+LEFTHOOK_SHA256="${LEFTHOOK_SHA256:-4c3fe083094aac832cd739a7bc66db729d176c4094b5a6440de122634504d7d7}"
 # renovate: datasource=github-release-attachments depName=terraform-linters/tflint
-TFLINT_VERSION="${TFLINT_VERSION:-v0.64.0}"
-TFLINT_SHA256="${TFLINT_SHA256:-cca9d13e2e1d7a2c627af60ff899a3c9b74212899416aeb96ec764d2ef954537}"
+TFLINT_VERSION="${TFLINT_VERSION:-v0.66.0}"
+TFLINT_SHA256="${TFLINT_SHA256:-22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e}"
 # renovate: datasource=github-release-attachments depName=aquasecurity/trivy
-TRIVY_VERSION="${TRIVY_VERSION:-v0.74.0}"
-TRIVY_SHA256="${TRIVY_SHA256:-2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a}"
+TRIVY_VERSION="${TRIVY_VERSION:-v0.77.0}"
+TRIVY_SHA256="${TRIVY_SHA256:-c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6}"
 # renovate: datasource=github-release-attachments depName=yannh/kubeconform
 KUBECONFORM_VERSION="${KUBECONFORM_VERSION:-v0.8.0}"
 KUBECONFORM_SHA256="${KUBECONFORM_SHA256:-9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883}"
@@ -83,20 +86,20 @@ KUBE_LINTER_SHA256="${KUBE_LINTER_SHA256:-618d299a3e2839c8ca9d86fce0db617be0fba4
 # renovate.json's custom.helm datasource reads the digest from the
 # Linux amd64 line of Helm's release notes.
 # renovate: datasource=custom.helm depName=helm/helm
-HELM_VERSION="${HELM_VERSION:-v4.3.0}"
-HELM_SHA256="${HELM_SHA256:-86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb}"
+HELM_VERSION="${HELM_VERSION:-v4.3.3}"
+HELM_SHA256="${HELM_SHA256:-6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656}"
 # renovate: datasource=github-release-attachments depName=hadolint/hadolint
-HADOLINT_VERSION="${HADOLINT_VERSION:-v2.15.1}"
-HADOLINT_SHA256="${HADOLINT_SHA256:-c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507}"
+HADOLINT_VERSION="${HADOLINT_VERSION:-v2.17.0}"
+HADOLINT_SHA256="${HADOLINT_SHA256:-f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3}"
 # renovate: datasource=github-release-attachments depName=vale-cli/vale
-VALE_VERSION="${VALE_VERSION:-v3.24.0}"
-VALE_SHA256="${VALE_SHA256:-867534ddb678abca7f214bc4706ead0922bd5252ffe8035fc227013f66c8b214}"
+VALE_VERSION="${VALE_VERSION:-v3.32.0}"
+VALE_SHA256="${VALE_SHA256:-2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252}"
 # registry.npmjs.org -> @biomejs/cli-linux-x64 dist.integrity (SHA-512)
 # Biome's GitHub releases publish no checksum file. The npm registry
 # records a digest for every tarball, and a published npm version is
 # immutable, so that registry digest is the vendor-side attestation.
 # renovate: datasource=npm depName=@biomejs/cli-linux-x64
-BIOME_VERSION="${BIOME_VERSION:-2.5.15}"
+BIOME_VERSION="${BIOME_VERSION:-2.6.12}"
 
 BIN="${BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
@@ -167,6 +170,10 @@ gl="https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION"
 fetch_verified "$gl/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz" \
   "$GITLEAKS_SHA256" "$tmp/gitleaks.tar.gz"
 tar -xzf "$tmp/gitleaks.tar.gz" -C "$BIN" gitleaks
+if [ "${1:-}" = gitleaks ]; then
+  echo "$BIN"
+  exit 0
+fi
 
 log "installing beads $BEADS_VERSION"
 bd="https://github.com/gastownhall/beads/releases/download/$BEADS_VERSION"
